@@ -1,0 +1,5 @@
+sample,book,annualized_return,annualized_volatility,sharpe,sortino,calmar,max_drawdown,profit_factor,win_rate,avg_daily_turnover,n_obs,n_active
+In sample,gross,0.0,0.0,,,,0.0,,,0.0,1259.0,0.0
+In sample,net,0.0,0.0,,,,0.0,,,0.0,1259.0,0.0
+Out of sample,gross,0.0,0.0,,,,0.0,,,0.0,961.0,0.0
+Out of sample,net,0.0,0.0,,,,0.0,,,0.0,961.0,0.0

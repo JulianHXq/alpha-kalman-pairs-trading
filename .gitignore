@@ -1,0 +1,36 @@
+# Scratch space: keep the directory, ignore everything dropped into it.
+03_temp/*
+!03_temp/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+env/
+
+# This repository is pure Python. Notebooks are out of scope.
+*.ipynb
+.ipynb_checkpoints/
+
+# LaTeX intermediates. The note is rebuilt from 04_guide/.
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
+*.toc
+*.synctex.gz
+*.fdb_latexmk
+*.fls
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini

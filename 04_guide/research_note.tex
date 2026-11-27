@@ -1,0 +1,483 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{natbib}
+\usepackage[hidelinks]{hyperref}
+
+\title{A Causal Kalman Hedge for EWA--EWC\\
+\large State-space pairs trading without look-ahead}
+\author{alpha-kalman-pairs-trading}
+\date{November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This note specifies a two-state Kalman hedge for the log prices of EWA and EWC
+and the trading rule attached to its standardized innovation.
+The filter is a random walk in the intercept and the slope.
+The position chosen at the close of bar \(t\) is a function of data through
+\(t\) only, and it is executed on bar \(t+1\).
+In-sample residual diagnostics are consistent with a slow mean-reverting
+equilibrium error, but the Engle--Granger and Johansen tests do not reject
+the no-cointegration null at 5~percent.
+Under the configured observation variance, the standardized innovation never
+reaches the entry band.
+The book is therefore flat in both samples: gross and net wealth stay at one,
+and every ratio that divides by volatility is undefined.
+That result is reported rather than removed by searching for a noise level
+that would have traded.
+\end{abstract}
+
+\section{Economic intuition}
+\label{sec:intuition}
+
+Two equity index ETFs that load on closely related developed markets can
+share a common stochastic trend.
+EWA tracks Australian equities and EWC tracks Canadian equities.
+If a linear combination of their log prices is stationary, deviations from
+that combination are temporary and a relative-value book has a reason to
+exist \citep{englegranger1987,gatev2006,vidyamurthy2004}.
+The economic content of the trade is not a view on either market.
+It is a view that the relative price is being pulled back toward a hedge
+that itself may move.
+
+A fixed ordinary-least-squares hedge throws that movement away.
+The 2020 break in the EWA--EWC slope, visible later in
+Figure~\ref{fig:beta}, is the practical reason to let the hedge be a state.
+\citet{elliott2005} put a mean-reverting spread in a state-space model.
+\citet{chan2013} popularized the random-walk version used here: the
+intercept \(\alpha_t\) and the slope \(\beta_t\) are allowed to diffuse, and
+the tradable object is the innovation of the measurement equation rather
+than a full-sample residual.
+Diffusion is a modeling choice.
+It is not evidence that the hedge is a structural constant between re-estimation dates.
+
+The static diagnostics in Section~\ref{sec:coint} are computed only to ask
+whether that story is plausible on the estimation window.
+They are not fed back into the filter.
+A failure to reject no cointegration does not stop the recursion, and it
+should not be hidden by a second pass over the out-of-sample window.
+
+\section{State-space formulation}
+\label{sec:state}
+
+Let \(y_t\) be the log adjusted close of EWA and \(x_t\) the log adjusted close
+of EWC. The state and the measurement are
+\begin{align}
+\theta_t &= \theta_{t-1} + \omega_t,
+&
+\omega_t &\sim N(0, Q),
+\label{eq:state}\\
+y_t &= H_t \theta_t + \varepsilon_t,
+&
+\varepsilon_t &\sim N(0, V_e),
+\label{eq:meas}
+\end{align}
+with \(\theta_t = (\alpha_t, \beta_t)^\top\) and \(H_t = (1, x_t)\).
+The state-noise covariance is the scalar form used by \citet{chan2013},
+\begin{equation}
+Q = \frac{\delta}{1-\delta}\, I_2,
+\label{eq:Q}
+\end{equation}
+and \(V_e\) is a configured scalar.
+Both \(\delta\) and \(V_e\) are read from \texttt{01\_code/config.yaml}.
+Nothing in the recursion estimates them.
+
+The filter is the standard predict--update recursion
+\citep{kalman1960,hamilton1994}.
+Because the state is a random walk, the predicted mean is the previous
+filtered mean,
+\begin{equation}
+\theta_{t|t-1} = \theta_{t-1|t-1},
+\qquad
+P_{t|t-1} = P_{t-1|t-1} + Q.
+\label{eq:predict}
+\end{equation}
+The one-step forecast error and its variance use that prediction and the
+observation at \(t\), before the update:
+\begin{align}
+e_t &= y_t - H_t \theta_{t|t-1},
+\label{eq:error}\\
+Q_t &= H_t P_{t|t-1} H_t^\top + V_e,
+\label{eq:innov}\\
+z_t &= e_t / \sqrt{Q_t}.
+\label{eq:z}
+\end{align}
+\(Q_t\) is the variance of the innovation.
+It is not the state covariance \(Q\).
+The gain and the Joseph-stabilized update are
+\begin{align}
+K_t &= P_{t|t-1} H_t^\top / Q_t,\\
+\theta_{t|t} &= \theta_{t|t-1} + K_t e_t,\\
+P_{t|t} &= (I-K_t H_t)\, P_{t|t-1}\, (I-K_t H_t)^\top
+          + V_e K_t K_t^\top.
+\end{align}
+The prior is \(\theta_{0|-1} = (0,0)^\top\) and \(P_{0|-1} = I_2\), again from
+the configuration.
+The objects stored at date \(t\) are \(\theta_{t|t}\), \(e_t\), \(Q_t\), and
+\(z_t\).
+Each of them depends on \((y_s, x_s)\) for \(s \le t\) and on no later price.
+
+\section{Cointegration and the half-life}
+\label{sec:coint}
+
+The in-sample window is used for three descriptions of the same log prices,
+and for nothing else.
+
+Augmented Dickey--Fuller regressions \citep{dickeyfuller1979} are run on each
+log price, on each log difference, and on the residual of the static
+regression \(y = a + b x + e\).
+A unit-root null that survives in the levels and is rejected in the
+differences is the \(I(1)\) premise of a pairs book.
+The residual ADF uses ordinary unit-root critical values, so it is only a
+description.
+The formal residual test is the Engle--Granger statistic
+\citep{englegranger1987}, with MacKinnon critical values
+\citep{mackinnon1996}.
+The Johansen trace and maximum-eigenvalue tests
+\citep{johansen1991} are the system counterpart, with a constant in the
+cointegrating relation and one lagged difference, as set in the
+configuration.
+The leading Johansen vector is normalized so that the loading on \(y\) is 1.
+If that vector is \((1, c_x)\), the comparable slope is \(-c_x\).
+
+The half-life is computed on the same static residual, not on \(z_t\).
+The discrete Ornstein--Uhlenbeck regression \citep{uhlenbeck1930,chan2013} is
+\begin{equation}
+\Delta e_t = a + \lambda e_{t-1} + u_t,
+\qquad
+t_{1/2} = -\ln 2 / \lambda
+\quad \text{when } \lambda < 0.
+\label{eq:hl}
+\end{equation}
+A non-negative \(\lambda\) is an infinite half-life.
+The map \(\phi = 1+\lambda\) is the AR(1) coefficient of the residual.
+This half-life says how fast the \emph{fixed} in-sample hedge error decays.
+It is not the holding-time rule of the Kalman book, and it is not recomputed
+out of sample.
+
+\section{Signal, execution, and costs}
+\label{sec:signal}
+
+The position \(s_t \in \{-1,0,+1\}\) is a hysteresis on \(z_t\).
+A flat book enters short the spread when \(z_t \ge 2\) and long the spread
+when \(z_t \le -2\).
+Long the spread means long EWA and short \(\beta\) units of EWC.
+An open position is kept until \(|z|\) comes back through the exit level
+\(0.5\), or until the adverse tail crosses the stop at \(3.5\).
+After a stop, the book stays flat until \(|z|\) has returned inside the entry
+band, so the stop cannot re-open on the next bar while the same dislocation
+is still outside the band.
+All three levels are configured.
+
+The position known at the close of \(t\) is not the position that earns the
+return ending at \(t\).
+The backtest is vectorized given the signals, and the weights on bar \(t \ge 1\) are
+\begin{equation}
+w^y_t = \frac{s_{t-1}}{1+|\beta_{t-1}|},
+\qquad
+w^x_t = \frac{-s_{t-1}\,\beta_{t-1}}{1+|\beta_{t-1}|},
+\label{eq:weights}
+\end{equation}
+with \(\beta_{t-1}\) the filtered slope \(\theta_{t-1|t-1}\), which is also
+the predicted slope for date \(t\).
+Absolute weights sum to \(|s_{t-1}|\).
+The hedge ratio of an open book is \(\beta_{t-1}\), and a one-dollar gross
+budget is split between the legs.
+Bar 0 is flat: there is no lagged signal.
+
+Let \(r^y_t\) and \(r^x_t\) be simple returns of the adjusted closes.
+Gross and net simple returns are
+\begin{align}
+r^{\mathrm{g}}_t &= w^y_t r^y_t + w^x_t r^x_t,\\
+r^{\mathrm{n}}_t &= r^{\mathrm{g}}_t
+  - \tau_t \frac{c+s}{10^4}
+  - b_t \frac{\rho}{10^4 \cdot 252},
+\label{eq:net}
+\end{align}
+where \(\tau_t = |\Delta w^y_t| + |\Delta w^x_t|\) is the L1 turnover, \(c\) and
+\(s\) are commission and slippage in basis points, \(\rho\) is the annualized
+borrow charge in basis points, and \(b_t\) is the sum of the negative
+weights.
+Turnover includes hedge-ratio changes on days when the signal does not
+change.
+The borrow is charged on the short leg every day the book is open, including
+days with \(\tau_t = 0\).
+The configured values are \(c = 2\), \(s = 3\), and \(\rho = 50\).
+Whenever \(\tau_t > 0\) and \(c+s > 0\), the construction forces
+\(r^{\mathrm{n}}_t < r^{\mathrm{g}}_t\).
+The same strict inequality holds on an open day with zero turnover because
+the borrow term is then positive.
+Both statements are unit-tested.
+They are not inferences from the EWA--EWC path.
+
+Annualized return is the compounded growth rate of the daily simple returns.
+Sharpe and Sortino use the arithmetic mean in excess of a configured
+risk-free rate, here zero, and a sample volatility or downside deviation.
+Sharpe uses a sample standard deviation with one degree of freedom.
+Sortino uses \(\sqrt{\mathrm{mean}(\min(r,0)^2)}\).
+Calmar divides the compounded growth rate by the absolute maximum drawdown
+of the same compounded path.
+The win rate is the fraction of in-market days with a positive net, or
+gross, return.
+Average daily turnover is the mean of \(\tau_t\) over every day in the
+window, including flat days.
+A window with identically zero returns has undefined Sharpe, Sortino,
+Calmar, profit factor, and win rate.
+Those cells are reported as \emph{n/a}.
+
+\section{Look-ahead controls}
+\label{sec:bias}
+
+Four choices keep a future price out of a current decision.
+
+\begin{enumerate}
+\item The innovation \eqref{eq:error} is formed with \(\theta_{t|t-1}\).
+      The update to \(\theta_{t|t}\) happens after \(e_t\) and \(z_t\) are stored.
+\item \(s_t\) is a forward loop on \((z_0,\ldots,z_t)\).
+      It does not read \(z_{t+1}\).
+\item Equation \eqref{eq:weights} applies \((s_{t-1}, \beta_{t-1})\) to the
+      simple return that ends at \(t\).
+      Changing the signal on dates after \(t\) first changes the weight on
+      date \(t+2\).
+\item Dickey--Fuller, Engle--Granger, Johansen, and the half-life use the
+      in-sample log prices only.
+      The out-of-sample window is the same Kalman recursion continued past
+      the last in-sample close.
+      It is not a second static regression.
+\end{enumerate}
+
+The regression tests can still overstate how stable the in-sample residual
+looks, because the pair was chosen rather than discovered in a search that
+is itself validated out of sample.
+That is a selection caveat.
+It is not a look-ahead inside the filter.
+The code test that corresponds to the first two items replaces prices after
+a date \(t\) with a large perturbation and checks that the filtered state
+and the signal on \(0,\ldots,t\) are identical.
+A separate test does the same for future signals and the backtest weights.
+
+\section{Empirical design}
+\label{sec:design}
+
+Adjusted closes are the Yahoo Finance close series with
+\texttt{auto\_adjust=True}, so splits and dividends are already in the
+level.
+The study window that the vendor returns runs from 2~January~2018 through
+30~October~2026, which is the last session on or before the configured
+out-of-sample end.
+The in-sample block is 1{,}259 sessions, ending 30~December~2022.
+The out-of-sample block is 961 sessions, starting 3~January~2023.
+Dates are inner-joined and then split.
+Log prices are the natural log of those levels.
+Table~\ref{tab:params} is written from the same configuration object the
+filter reads.
+
+\begin{table}[ht]
+\centering
+\caption{Study design, written from \texttt{config.yaml}.}
+\label{tab:params}
+\input{../02_output/tables/parameters.tex}
+\end{table}
+
+\section{Empirical results}
+\label{sec:results}
+
+\subsection{Are the log prices cointegrated in sample?}
+
+Table~\ref{tab:adf} supports the \(I(1)\) description of each leg.
+The unit-root null is not rejected for either log price at 5~percent
+(\(p = 0.211\) for EWA, \(p = 0.495\) for EWC) and is rejected for both log
+differences, with \(p\)-values below \(10^{-4}\).
+The static residual has an ordinary ADF \(p\)-value of \(0.016\).
+That number uses the wrong critical value for a residual from an estimated
+hedge, and it is not the decision rule.
+
+\begin{table}[ht]
+\centering
+\caption{In-sample augmented Dickey--Fuller tests.
+The residual row uses standard unit-root critical values and is descriptive.
+``Unit root'' is the decision at the configured 5~percent level.}
+\label{tab:adf}
+\resizebox{\textwidth}{!}{\input{../02_output/tables/adf_tests.tex}}
+\end{table}
+
+The Engle--Granger test does not reject no cointegration at 5~percent
+(Table~\ref{tab:eg}).
+The statistic is \(-3.273\), the 5~percent critical value is \(-3.341\), and
+the 10~percent critical value is \(-3.048\).
+The \(p\)-value is \(0.059\).
+The static hedge is
+\(\alpha = 0.325\), \(\beta = 0.771\).
+Johansen agrees with the non-rejection
+(Table~\ref{tab:johansen}).
+The trace statistic for rank \(r = 0\) is \(9.12\), against a 5~percent
+critical value of \(15.49\).
+The maximum-eigenvalue statistic is \(7.52\), against \(14.26\).
+Neither test rejects at 10~percent either.
+The normalized leading vector is \((1, -0.739)\), so the implied slope is
+\(0.739\), close to the Engle--Granger slope but not a rejection.
+
+\begin{table}[ht]
+\centering
+\caption{Engle--Granger test on in-sample log prices.
+Critical values are MacKinnon's for a residual-based test with a constant.}
+\label{tab:eg}
+\input{../02_output/tables/engle_granger.tex}
+\end{table}
+
+\begin{table}[ht]
+\centering
+\caption{Johansen trace and maximum-eigenvalue tests.
+The trace null is rank at most \(r\).
+The maximum-eigenvalue null is rank equal to \(r\).
+Rejection uses the configured 5~percent column.}
+\label{tab:johansen}
+\resizebox{\textwidth}{!}{\input{../02_output/tables/johansen.tex}}
+\end{table}
+
+The static residual is nevertheless pulled toward zero in the regression
+\eqref{eq:hl}.
+Table~\ref{tab:ou} reports \(\lambda = -0.0280\) with a \(t\)-statistic of
+\(-4.21\), an AR(1) coefficient \(\phi = 0.972\), and a half-life of
+\(24.8\) trading days.
+The regression \(R^2\) is only \(0.014\): the slope on the lagged residual
+is distinguishable from zero, and it explains almost none of the daily
+change.
+A 25-day half-life is a slow equilibrium error, not a high-frequency
+mean-reversion claim.
+Because the cointegration tests do not reject at 5~percent, that half-life
+should be read as a property of the fitted residual, not as confirmation
+that a stationary combination has been established.
+
+\begin{table}[ht]
+\centering
+\caption{Static hedge, Johansen loadings, and the discrete OU half-life
+of the in-sample Engle--Granger residual.
+The half-life is \(-\ln 2 / \lambda\).}
+\label{tab:ou}
+\resizebox{\textwidth}{!}{\input{../02_output/tables/ou_half_life.tex}}
+\end{table}
+
+\subsection{What the filter did}
+
+Figure~\ref{fig:beta} is the filtered slope on the full window.
+It leaves the zero prior within the first few weeks and spends 2018--2019
+near \(0.80\)--\(0.86\).
+In March~2020 the slope re-prices toward 1 and then drifts down through the
+out-of-sample window, ending near \(0.92\).
+That path is identified only up to the usual intercept--slope tradeoff:
+the filtered intercept at the end of the sample is about \(-0.35\), while
+the static in-sample intercept is \(+0.33\), against static and terminal
+slopes of \(0.77\) and about \(0.92\).
+The figure is the object the backtest is allowed to trade.
+It is not a confidence band, and the early-2018 level still carries the
+prior.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{../02_output/figures/dynamic_beta.pdf}
+\caption{Filtered hedge ratio \(\beta_{t|t}\).
+The shaded region is the out-of-sample window.
+The state at each date uses prices through that date only.}
+\label{fig:beta}
+\end{figure}
+
+Figure~\ref{fig:z} is \(z_t\).
+After the first 20 sessions, the forecast-error standard deviation is \(0.0076\)
+in log points, about 76~basis points, while the median innovation variance
+is \(0.00298\).
+An entry at \(|z| = 2\) therefore requires a one-day residual of roughly
+\(2\sqrt{0.00298} \approx 0.109\), about 11~percent.
+The largest absolute innovation after the initial learning print is
+\(0.072\) on 17~March~2020, and the largest \(|z_t|\) on the whole sample is
+\(1.42\), on that same date.
+The minimum is \(-1.01\).
+The entry lines in Figure~\ref{fig:z} are outside the data.
+The stop lines are further outside.
+The exit lines are crossed repeatedly, which is irrelevant while the book
+never enters.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{../02_output/figures/standardized_spread.pdf}
+\caption{Standardized one-step innovation.
+Entry, exit, and stop levels are the configured thresholds \(\pm 2\),
+\(\pm 0.5\), and \(\pm 3.5\).
+The sample path does not reach the entry band.}
+\label{fig:z}
+\end{figure}
+
+The scale mismatch is mechanical.
+\(V_e = 10^{-3}\) is large relative to a daily log-price residual whose
+sample variance, after burn-in, is on the order of \(10^{-4}\).
+The filter's \(Q_t\) is then too wide, \(z_t\) is compressed relative to a
+standard normal, and a threshold of 2 is not a two-standard-deviation rule
+for the residual that was actually observed.
+Changing \(V_e\) or the entry level after seeing Figure~\ref{fig:z} would
+turn the out-of-sample window into a second training set.
+This note does not do that.
+
+\subsection{Performance}
+
+With no entry, \(s_t = 0\) on all 2{,}220 sessions, turnover is identically
+zero, and both gross and net simple returns are identically zero.
+Compounded wealth is identically one in
+Figure~\ref{fig:pnl}.
+The two lines lie on top of each other.
+Table~\ref{tab:perf} therefore shows a zero growth rate, a zero volatility,
+a zero drawdown, and zero turnover in both windows, with zero days in the
+market.
+Sharpe, Sortino, Calmar, profit factor, and the win rate are undefined, not
+zero.
+There is no out-of-sample degradation to estimate, because there is no
+position whose in-sample fit could have been flattered.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{../02_output/figures/cumulative_pnl.pdf}
+\caption{Growth of one dollar, gross and net of commission, slippage, and
+borrow.
+The paths coincide because the book never leaves flat.}
+\label{fig:pnl}
+\end{figure}
+
+\begin{table}[ht]
+\centering
+\caption{Performance of the lagged book.
+Ratios are \emph{n/a} when volatility is zero or when no day is in the market.
+Active days are days with a non-zero gross weight.}
+\label{tab:perf}
+\resizebox{\textwidth}{!}{\input{../02_output/tables/performance_metrics.tex}}
+\end{table}
+
+The cost identity \eqref{eq:net} is not identified by this figure.
+Net equals gross here because both the turnover term and the borrow term
+are zero, not because costs were omitted.
+The unit test constructs a path that does trade and checks the strict
+inequality directly.
+
+\section{Conclusion}
+
+The EWA--EWC log prices look like integrated series with a slow static
+residual, a half-life near 25~sessions, and a Johansen slope close to the
+regression slope.
+At 5~percent, neither Engle--Granger nor Johansen establishes
+cointegration on the 2018--2022 window.
+The Kalman hedge moves, and it moves most in March~2020, which is the
+reason to prefer a state over a fixed beta.
+The trading rule attached to that hedge, at the configured observation
+variance and the configured entry of 2, never fires.
+A flat gross-and-net path is the honest out-of-sample statement for this
+specification.
+Tightening \(V_e\) until \(|z_t|\) exceeds 2 would be a search over the same
+history the threshold is then asked to validate.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

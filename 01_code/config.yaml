@@ -1,0 +1,52 @@
+# All strategy, sample, and estimation choices live here.
+# Scripts read this file; none of these values are hardcoded in Python.
+
+pair:
+  # iShares MSCI Australia / iShares MSCI Canada. Liquid, dividend-adjusted ETFs.
+  y: EWA
+  x: EWC
+
+sample:
+  in_sample:
+    start: "2018-01-01"
+    end: "2022-12-31"
+  out_of_sample:
+    start: "2023-01-01"
+    end: "2026-10-31"
+
+kalman:
+  # State-noise scale. Q = (delta / (1 - delta)) * I_2.
+  delta: 1.0e-4
+  # Observation-noise variance V_e of the log-price measurement.
+  obs_noise_var: 1.0e-3
+  # Diffuse prior covariance, P_0 = initial_state_covariance * I_2.
+  initial_state_covariance: 1.0
+  initial_alpha: 0.0
+  initial_beta: 0.0
+
+signals:
+  entry_z: 2.0
+  exit_z: 0.5
+  stop_loss_z: 3.5
+
+costs:
+  commission_bps: 2.0
+  slippage_bps: 3.0
+  # Charged on the short leg's gross weight, annualized, then divided by
+  # evaluation.periods_per_year to obtain the daily debit.
+  short_borrow_annual_bps: 50.0
+
+evaluation:
+  periods_per_year: 252
+  # Sharpe uses this annual risk-free rate. Zero keeps the ratio equal to
+  # mean(excess return) / volatility with a zero benchmark.
+  risk_free_rate_annual: 0.0
+
+cointegration:
+  adf_regression: c
+  adf_autolag: AIC
+  # Johansen deterministic term: -1 none, 0 constant, 1 trend.
+  johansen_det_order: 0
+  johansen_k_ar_diff: 1
+  # Used for ADF decisions and for the Johansen 10/5/1 percent columns.
+  significance: 0.05
